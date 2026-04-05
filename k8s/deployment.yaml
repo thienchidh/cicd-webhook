@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cicd-webhook
+  namespace: cicd
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cicd-webhook
+  template:
+    metadata:
+      labels:
+        app: cicd-webhook
+    spec:
+      serviceAccountName: kaniko-builder
+      containers:
+      - name: webhook
+        image: registry.trachanhtv.top:30500/thienchidh/cicd-webhook:latest
+        ports:
+        - containerPort: 8080
+        env:
+        - name: CICD_NAMESPACE
+          value: cicd
+        - name: REGISTRY_SECRET
+          value: docker-registry-creds
+        - name: GITHUB_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: cicd-secrets
+              key: GITHUB_TOKEN
+        - name: REGISTRY_USERNAME
+          value: admin
+        - name: REGISTRY_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: cicd-secrets
+              key: REGISTRY_PASSWORD
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+        volumeMounts:
+        - name: context
+          mountPath: /context
+      volumes:
+      - name: context
+        persistentVolumeClaim:
+          claimName: kaniko-context
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cicd-webhook
+  namespace: cicd
+spec:
+  selector:
+    app: cicd-webhook
+  ports:
+  - port: 80
+    targetPort: 8080
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cicd-webhook
+  namespace: cicd
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  rules:
+  - host: cicd.trachanhtv.top
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: cicd-webhook
+            port:
+              number: 80
+  tls:
+  - hosts:
+    - cicd.trachanhtv.top
+    secretName: cicd-webhook-tls
